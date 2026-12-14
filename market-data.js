@@ -72,24 +72,64 @@ const aisles = [
 
 const levels = [
   {
-    name: "Вечеря вдома", description: "Інгредієнти на вечерю та сік до столу.", duration: 140,
+    name: "Вечеря вдома", duration: 140,
+    description: "Звір сорти в телефоні, збери покупки й розрахуйся на касі.",
     shopping: ["flour", "milk", "pasta", "juice", "bread"],
+    exact: { flour: 2, pasta: 1 }, contest: "flour",
     quest: { id: "coffee", type: "discount", copy: "Кава, тільки зі знижкою" },
     empty: [], saleOffset: 0
   },
-  {
-    name: "Сніданок без яєць", description: "Збери продукти на сніданок і перевір полицю з яйцями.", duration: 155,
-    shopping: ["bread", "milk", "rice", "apples", "cheese", "chocolate"],
-    quest: { id: "eggs", type: "report", copy: "Повідом, якщо яєць немає" },
-    empty: ["eggs"], saleOffset: 2
-  },
-  {
-    name: "Гості на порозі", description: "Великий список і мало часу до приходу гостей.", duration: 130,
-    shopping: ["coffee", "eggs", "cheese", "apples", "pasta", "chocolate", "juice", "rice"],
-    quest: { id: "tea", type: "discount", copy: "Чай, тільки зі знижкою" },
-    empty: [], saleOffset: 3
-  }
+  { name: "Звичайний забіг", duration: 155, itemCount: 6, exactCount: 3 },
+  { name: "Терміновий забіг", duration: 130, itemCount: 8, exactCount: 4 }
 ];
+
+const shoppingScenarios = [
+  { name: "Сніданок на завтра", staples: ["bread", "eggs", "milk", "coffee", "apples", "cheese"] },
+  { name: "Гості на порозі", staples: ["juice", "pasta", "cheese", "chocolate", "tea", "bread"] },
+  { name: "Вечеря після роботи", staples: ["rice", "pasta", "cheese", "eggs", "juice", "bread"] },
+  { name: "Щось до чаю", staples: ["tea", "chocolate", "flour", "milk", "apples", "eggs"] }
+];
+
+function shuffle(items, random) {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1));
+    [result[index], result[swap]] = [result[swap], result[index]];
+  }
+  return result;
+}
+
+function createRun(levelIndex, previous, random = Math.random) {
+  const level = levels[levelIndex];
+  if (levelIndex === 0) return level;
+
+  const scenario = shoppingScenarios[Math.floor(random() * shoppingScenarios.length)];
+  const favourites = shuffle(scenario.staples, random).slice(0, 3);
+  const remaining = shuffle(aisles.map(aisle => aisle.id).filter(id => !favourites.includes(id)), random);
+  const shopping = [...favourites, ...remaining.slice(0, level.itemCount - favourites.length)];
+  if (previous && shopping.every(id => previous.shopping.includes(id))) {
+    shopping[shopping.length - 1] = remaining[level.itemCount - favourites.length];
+  }
+  const exact = Object.fromEntries(shuffle(shopping, random).slice(0, level.exactCount).map(id => {
+    const aisle = aisles.find(item => item.id === id);
+    return [id, Math.floor(random() * aisle.variants.length)];
+  }));
+  const contest = shuffle(Object.keys(exact), random)[0];
+  const bonusChoices = aisles.filter(aisle => !shopping.includes(aisle.id));
+  const bonus = bonusChoices[Math.floor(random() * bonusChoices.length)];
+  const report = random() < .5;
+
+  return {
+    ...level,
+    name: scenario.name,
+    description: "У телефоні " + level.itemCount + " покупок, з них " + level.exactCount + " з точним варіантом.",
+    shopping, exact, contest,
+    quest: { id: bonus.id, type: report ? "report" : "discount",
+      copy: report ? "Перевір наявність · " + bonus.name : bonus.name + ", тільки зі знижкою" },
+    empty: report ? [bonus.id] : [],
+    saleOffset: Math.floor(random() * 5)
+  };
+}
 
 const checkout = { id: "checkout", x: 14.25, z: 8.85, name: "Каса 01" };
 const marketPlan = {

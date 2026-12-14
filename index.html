@@ -26,7 +26,7 @@
       <div class="brand-mark"><svg><use href="#i-cart"/></svg></div>
       <div class="brand"><h1>Олекса шо ти купив<span>?</span></h1><div>ЗАБІГ СУПЕРМАРКЕТОМ</div></div>
       <div class="toolbar">
-        <button id="sound" class="icon-btn" type="button" title="Увімкнути звук" aria-label="Увімкнути звук" aria-pressed="false"><svg><use href="#i-mute"/></svg></button>
+        <button id="sound" class="icon-btn" type="button" title="Увімкнути звук і музику" aria-label="Увімкнути звук і музику" aria-pressed="false"><svg><use href="#i-mute"/></svg></button>
         <button id="restart" class="icon-btn" type="button" title="Почати заново" aria-label="Почати заново"><svg><use href="#i-reset"/></svg></button>
       </div>
     </header>
@@ -36,6 +36,7 @@
         <div id="stage" class="stage">
           <canvas id="world" aria-label="Тривимірний супермаркет"></canvas>
           <div id="markers" class="markers" aria-hidden="true"></div>
+          <div id="queue-status" class="queue-status" role="status" hidden></div>
           <div class="hud">
             <div class="level"><span class="live-dot"></span> СІЛЬПО <span class="level-divider"></span> <span id="hud-level">РІВЕНЬ 01</span></div>
             <div class="hud-stats">
@@ -43,7 +44,7 @@
               <div class="cart-count"><svg><use href="#i-cart"/></svg><span id="cart-count">0/6</span></div>
             </div>
           </div>
-          <div class="stage-bottom"><div id="hint" class="hint" hidden></div></div>
+          <div class="stage-bottom"><div id="hint" class="hint" hidden></div><div id="talk-hint" class="hint" hidden></div></div>
           <div class="touch-controls" aria-label="Керування на сенсорному екрані">
             <div class="dpad">
               <button type="button" data-move="ArrowUp" aria-label="Вгору">↑</button>
@@ -51,7 +52,8 @@
               <button type="button" data-move="ArrowDown" aria-label="Вниз">↓</button>
               <button type="button" data-move="ArrowRight" aria-label="Праворуч">→</button>
             </div>
-            <button type="button" id="touch-action" class="touch-action" aria-label="Взаємодія">E</button>
+            <div class="touch-actions"><button type="button" id="touch-talk" aria-label="Поговорити" hidden>F</button>
+            <button type="button" id="touch-action" class="touch-action" aria-label="Взаємодія">E</button></div>
           </div>
           <div id="stage-error" class="stage-error" hidden>Для гри потрібен браузер із підтримкою WebGL.</div>
         </div>
@@ -59,6 +61,7 @@
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <b>Рух</b></span>
           <span><kbd>Shift</kbd> <b>Біг</b></span>
           <span><kbd>E</kbd> <b>Взаємодія</b></span>
+          <span><kbd>F</kbd> <b>Розмова</b></span>
           <span><kbd>P</kbd> <b>Телефон</b></span>
         </div>
       </section>
@@ -92,6 +95,7 @@
       <div class="scene-cast" aria-hidden="true">
         <img class="portrait portrait-oleksa" src="./assets/oleksa.png" alt="" width="682" height="1024">
         <img class="portrait portrait-nika" src="./assets/nika.png" alt="" width="682" height="1024">
+        <div id="shopper-portrait" class="portrait portrait-shopper"><img alt="" decoding="async"></div>
       </div>
       <header class="scene-head">
         <div><div id="dialog-kicker" class="eyebrow"></div><h2 id="dialog-title"></h2></div>
@@ -107,6 +111,9 @@
       </footer>
     </div>
   </dialog>
+  <audio id="market-chatter" src="./assets/market-chatter.wav" preload="none" loop></audio>
+  <script src="./atmosphere.js" defer></script>
+  <script src="./crowd.js" defer></script>
   <script src="./market-data.js" defer></script>
   <script src="./world.js" defer></script>
   <script src="./game.js" defer></script>

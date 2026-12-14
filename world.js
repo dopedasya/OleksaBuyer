@@ -130,12 +130,12 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
     return ([a, y, b]) => [x + c * a + s * b, y, z - s * a + c * b];
   }
 
-  function person(mesh, x, z, angle, stride, cashier = false) {
+  function person(mesh, x, z, angle, stride, cashier = false, shopper) {
     const at = transform(x, z, angle);
     const part = (...args) => box(mesh, ...args, at);
-    const skin = cashier ? "#ebc1c1" : "#e6b392";
-    const hair = cashier ? "#302139" : "#735344";
-    const hoodie = cashier ? "#35253e" : "#302e39";
+    const skin = shopper?.skin ?? (cashier ? "#ebc1c1" : "#e6b392");
+    const hair = shopper?.hair ?? (cashier ? "#302139" : "#735344");
+    const hoodie = shopper?.coat ?? (cashier ? "#35253e" : "#302e39");
     for (const side of [-1, 1]) {
       const offset = stride * side;
       part(side * .17, .37 + Math.abs(offset) * .3, offset, .25, .64, .28, cashier ? "#3e314c" : "#55525c");
@@ -160,7 +160,23 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
       if (cashier) part(side * .107, 1.73, .223, .093, .025, .018, "#483052");
     }
     part(0, 1.55, .217, .096, .025, .023, cashier ? "#722f5d" : "#ad7465");
-    if (!cashier) {
+    if (shopper) {
+      if (shopper.style === "long") {
+        part(0, 1.62, -.2, .55, .53, .16, hair);
+        part(-.24, 1.53, -.04, .10, .46, .16, hair);
+      }
+      if (shopper.style === "cap") {
+        part(0, 1.95, -.03, .57, .12, .51, hoodie);
+        part(0, 1.90, .27, .48, .055, .23, hoodie);
+      }
+      if (shopper.holding) {
+        part(.49, .69, .34, .25, .36, .26, shopper.holding.aisle.variants[shopper.holding.variant].color);
+        part(.49, .72, .478, .14, .08, .018, "#f5e6d1");
+      } else {
+        part(.48, .57, .17, .25, .33, .3, "#c5a786");
+        part(.48, .77, .17, .055, .15, .06, "#8b6c6c");
+      }
+    } else if (!cashier) {
       part(-.105, 1.23, .216, .024, .23, .022, "#64616a");
       part(.105, 1.245, .216, .024, .2, .022, "#64616a");
     } else {
@@ -229,6 +245,13 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
     }
     for (const [index, item] of variants.entries()) {
       if (!stock[index]) continue;
+      if (stock[index] === 1) {
+        const p = x - 1.7 + index * .85;
+        packet(mesh, p, 1.30, z + .58, item.color, shape, 1);
+        box(mesh, p, 1.20, z + .975, .38, .15, .055, "#edb168");
+        box(mesh, p, 1.206, z + 1.007, .17, .035, .008, "#774b4e");
+        continue;
+      }
       for (const offset of [-.25, .14]) {
         for (const [row, y] of [.55, 1.30, 2.06].entries()) {
           const p = x - 1.7 + index * .85 + offset;
@@ -241,7 +264,7 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
       }
     }
     for (const [index, sale] of sales.entries()) {
-      if (!sale || !stock[index]) continue;
+      if (!sale || stock[index] < 2) continue;
       box(mesh, x - 1.72 + index * .85, 1.2, z + .99, .43, .19, .076, "#e7fa77");
       box(mesh, x - 1.72 + index * .85, 1.2, z + 1.031, .21, .042, .009, "#62533e");
     }
@@ -403,11 +426,16 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
     gl.drawArrays(gl.TRIANGLES, 0, length);
   }
 
-  function render(player, items, now) {
+  function render(player, items, now, shoppers) {
     resize();
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     draw(fixedBuffer, fixedLength);
     const actors = [];
+    for (const [index, shopper] of shoppers.entries()) {
+      const stride = shopper.moving ? Math.sin(now / 102 + index * 1.22) * .17 : 0;
+      shadow(actors, shopper.x, shopper.z + .09, .41, .37, .20);
+      person(actors, shopper.x, shopper.z, shopper.angle, stride, false, shopper);
+    }
     const walk = player.moving ? Math.sin(now / (player.sprinting ? 56 : 77)) * .22 : 0;
     shadow(actors, player.x, player.z + .11, .63, .51, .25);
     shadow(actors, player.x + Math.sin(player.angle) * 1.25, player.z + Math.cos(player.angle) * 1.25, .65, .62, .23);
@@ -418,7 +446,8 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
   }
 
   function sceneBackdrop(target) {
-    if (captures.has(target.id)) return captures.get(target.id);
+    const shopper = target.id.startsWith("shopper-");
+    if (!shopper && captures.has(target.id)) return captures.get(target.id);
     resize();
     const center = [target.x + (target.id === "checkout" ? .6 : 0), 1.7, target.z - .15];
     const sceneWidth = Math.max(5.4, width / height * 3.35);
@@ -428,7 +457,7 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
     draw(fixedBuffer, fixedLength);
     const picture = canvas.toDataURL("image/webp", .88);
     setView(right, up, toward, origin, halfWidth, halfHeight);
-    captures.set(target.id, picture);
+    if (!shopper) captures.set(target.id, picture);
     return picture;
   }
 

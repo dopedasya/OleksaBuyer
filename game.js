@@ -12,12 +12,18 @@ const progress = document.querySelector("#progress-bar");
 const list = document.querySelector("#list");
 const quest = document.querySelector("#quest");
 const hint = document.querySelector("#hint");
+const talkHint = document.querySelector("#talk-hint");
+const touchTalk = document.querySelector("#touch-talk");
+const queueStatus = document.querySelector("#queue-status");
+const { beep, sync: syncAtmosphere, toggle: toggleAtmosphere } = createAtmosphere(document.querySelector("#market-chatter"));
 const notice = document.querySelector("#notice");
 const primary = document.querySelector("#primary");
 const dialog = document.querySelector("#dialog");
 const dialogBody = document.querySelector("#dialog-body");
 const sceneClock = document.querySelector("#scene-clock");
 const sceneActions = document.querySelector("#scene-actions");
+const shopperPortrait = document.querySelector("#shopper-portrait");
+const shopperAtlas = shopperPortrait.querySelector("img");
 const phoneToggle = document.querySelector("#phone-toggle");
 const phoneContent = document.querySelector("#phone-content");
 const sound = document.querySelector("#sound");
@@ -50,6 +56,8 @@ const markerData = [
 });
 
 let levelIndex = 0;
+let run = levels[0];
+const previousRuns = new Map();
 let unlocked = 0;
 let bestRanks = {};
 try {
@@ -71,13 +79,29 @@ let previousSecond = 0;
 let closest = null;
 let noticeTimer = 0;
 let isMuted = true;
-let audioContext;
 let market;
+let nearbyShopper = null;
+const crowd = createCrowd(checkout, claimLastItem);
+const shopperLabels = crowd.actors.map(actor => {
+  const element = document.createElement("span");
+  element.className = "marker shopper-marker";
+  element.style.setProperty("--marker-color", actor.coat);
+  element.hidden = true;
+  markers.append(element);
+  return element;
+});
 
 const icon = name => '<svg aria-hidden="true"><use href="#i-' + name + '"/></svg>';
-const currentLevel = () => levels[levelIndex];
+const currentLevel = () => run;
 const needed = () => currentLevel().shopping;
-const filled = () => needed().filter(id => basket.has(id)).length;
+const aisleById = id => aisles.find(aisle => aisle.id === id);
+const exactVariant = id => currentLevel().exact[id];
+const isCollected = id => basket.has(id) && (exactVariant(id) === undefined || basket.get(id).index === exactVariant(id));
+const filled = () => needed().filter(isCollected).length;
+const goalName = id => {
+  const aisle = aisleById(id);
+  return exactVariant(id) === undefined ? aisle.name : aisle.name + " · " + aisle.variants[exactVariant(id)].name;
+};
 const timeLeft = now => Math.max(0, (deadline - (checkoutArrival ?? now)) / 1000);
 const priceText = price => money.format(price) + " ₴";
 const levelNumber = index => String(index + 1).padStart(2, "0");
@@ -85,27 +109,6 @@ const formatTime = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") 
 const discountFor = (aisle, index) => aisle.sales[index] || 0;
 const salePrice = (item, discount) => Math.round(item.price * (100 - discount)) / 100;
 const questDone = () => currentLevel().quest.type === "report" ? reportedEmpty : basket.has(currentLevel().quest.id);
-
-function beep(notes) {
-  if (isMuted) return;
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!Audio) return;
-  audioContext ??= new Audio();
-  if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
-  notes.forEach((note, index) => {
-    const start = audioContext.currentTime + index * .09;
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.value = note;
-    gain.gain.setValueAtTime(.001, start);
-    gain.gain.exponentialRampToValueAtTime(.11, start + .019);
-    gain.gain.exponentialRampToValueAtTime(.001, start + .11);
-    oscillator.connect(gain).connect(audioContext.destination);
-    oscillator.start(start);
-    oscillator.stop(start + .12);
-  });
-}
 
 function setNotice(message) {
   clearTimeout(noticeTimer);
@@ -120,13 +123,17 @@ function togglePhone(open = phoneContent.hidden) {
 
 function updateList() {
   list.innerHTML = needed().map(id => {
-    const aisle = aisles.find(item => item.id === id);
+    const aisle = aisleById(id);
     const item = basket.get(id);
-    return '<li class="' + (item ? "done" : "") + '"><span class="product-icon" style="--product-bg:' + aisle.accent + '33" aria-hidden="true">' + aisle.icon +
-      '</span><span class="product-name">' + aisle.name + '</span>' +
+    const exact = exactVariant(id);
+    const complete = isCollected(id);
+    return '<li class="' + (complete ? "done" : item ? "wrong-variant" : "") + '"><span class="product-icon" style="--product-bg:' + aisle.accent + '33" aria-hidden="true">' + aisle.icon +
+      '</span><span class="product-name">' + aisle.name +
+      (exact === undefined ? '' : '<small>' + aisle.variants[exact].name + '</small>') +
+      (item && !complete ? '<small class="wrong-note">Не той варіант</small>' : '') + '</span>' +
       (item?.discount ? '<span class="deal">−' + item.discount + '%</span>' : "") +
-      '<span class="box-check" role="img" aria-label="' + (item ? "У візку" : "Ще потрібно купити") + '">' +
-      (item ? icon("check") : "") + '</span></li>';
+      '<span class="box-check" role="img" aria-label="' + (complete ? "У візку" : "Ще потрібно купити") + '">' +
+      (complete ? icon("check") : "") + '</span></li>';
   }).join("");
   const collected = filled();
   progress.style.width = (collected / needed().length * 100) + "%";
@@ -138,7 +145,7 @@ function updateList() {
   for (const { element, target } of markerData) {
     if (!target || target === checkout) continue;
     element.classList.toggle("inactive", !needed().includes(target.id) && target.id !== currentLevel().quest.id);
-    element.classList.toggle("objective-done", basket.has(target.id) || target.id === currentLevel().quest.id && complete);
+    element.classList.toggle("objective-done", isCollected(target.id) || target.id === currentLevel().quest.id && complete);
     element.classList.toggle("objective-quest", target.id === currentLevel().quest.id && !complete);
   }
 }
@@ -157,25 +164,26 @@ function updateLevelPicker() {
     return '<button type="button" data-level="' + index + '" aria-label="' + level.name +
       (index > unlocked ? ', заблоковано' : '') + '" ' + (index === levelIndex ? 'aria-current="step"' : '') +
       (index > unlocked || state === "running" ? " disabled" : "") + '><b>' + levelNumber(index) +
-      '</b><span>' + (rank ? rank : index > unlocked ? "🔒" : "Забіг") + '</span></button>';
+      '</b><span>' + (rank ? rank : index > unlocked ? "🔒" : index === 0 ? "Навчання" : "Забіг") + '</span></button>';
   }).join("");
 }
 
-function stockShelves(randomize) {
+function stockShelves() {
   const level = currentLevel();
-  const shift = randomize ? 1 + Math.floor(Math.random() * 4) : 0;
   aisles.forEach((aisle, aisleIndex) => {
     const length = aisle.variants.length;
-    const soldOut = (aisleIndex * 2 + level.saleOffset + shift) % length;
-    aisle.stock = aisle.variants.map((_, index) => !level.empty.includes(aisle.id) && index !== soldOut);
+    const soldOut = (aisleIndex * 2 + level.saleOffset) % length;
+    aisle.stock = aisle.variants.map((_, index) => level.empty.includes(aisle.id) || index === soldOut ? 0 : 2 + (index + aisleIndex) % 2);
+    const exact = level.exact[aisle.id];
+    if (exact !== undefined) aisle.stock[exact] = aisle.id === level.contest ? 1 : 2;
     aisle.sales = aisle.variants.map(() => 0);
     for (const index of aisle.deals) {
-      const variant = (index + level.saleOffset + shift) % length;
+      const variant = (index + level.saleOffset) % length;
       aisle.sales[variant] = index % 2 === 0 ? 25 : 20;
     }
     if (level.quest.type === "discount" && aisle.id === level.quest.id) {
       const availableSale = aisle.stock.some((stock, index) => stock && aisle.sales[index]);
-      if (!availableSale) aisle.sales[(soldOut + 1) % length] = 25;
+      if (!availableSale) aisle.sales[aisle.stock.findIndex(Boolean)] = 25;
     }
   });
 }
@@ -185,7 +193,7 @@ function stopSceneTasks() {
   scanner = null;
 }
 
-function reset(index = levelIndex, randomize = false) {
+function reset(index = levelIndex) {
   stopSceneTasks();
   if (dialog.open) dialog.close();
   checkoutArrival = null;
@@ -195,15 +203,22 @@ function reset(index = levelIndex, randomize = false) {
   miniGameScores.clear();
   reportedEmpty = false;
   levelIndex = index;
+  run = createRun(index, previousRuns.get(index));
+  previousRuns.set(index, run);
   state = "ready";
   deadline = 0;
   closest = null;
   hint.hidden = true;
-  document.querySelector("#level-kicker").textContent = "ЗАБІГ " + levelNumber(index);
+  talkHint.hidden = true;
+  queueStatus.hidden = true;
+  touchTalk.hidden = true;
+  document.querySelector("#level-kicker").textContent = index === 0 ? "НАВЧАННЯ · 01" : "ЗАБІГ " + levelNumber(index);
   document.querySelector("#hud-level").textContent = "РІВЕНЬ " + levelNumber(index);
   document.querySelector("#level-title").textContent = currentLevel().name;
   document.querySelector("#level-description").textContent = currentLevel().description;
-  stockShelves(randomize);
+  stockShelves();
+  const contest = currentLevel().contest;
+  crowd.reset(aisleById(contest), exactVariant(contest));
   market?.refreshStore();
   primary.disabled = !market;
   primary.innerHTML = icon("play") + "<span>Почати забіг</span>";
@@ -220,14 +235,14 @@ function start() {
   deadline = performance.now() + currentLevel().duration * 1000;
   primary.innerHTML = icon("phone") + "<span>Відкрити / сховати список</span>";
   updateLevelPicker();
-  setNotice("Підійди до полиці й натисни E.");
+  setNotice("Звір сорти в телефоні. E · полиця, F · розмова.");
   beep([440, 587, 740]);
 }
 
 function speak(speaker, text) {
   document.querySelector("#speaker").textContent = speaker;
   document.querySelector("#line").textContent = text;
-  dialog.dataset.speaker = speaker === "Ніка" ? "nika" : "oleksa";
+  dialog.dataset.speaker = speaker === "Ніка" ? "nika" : speaker === "Олекса" ? "oleksa" : "shopper";
 }
 
 function sceneAction(label, onClick, secondary = false) {
@@ -244,7 +259,14 @@ function openScene(mode, target, title) {
   stopSceneTasks();
   pressed.clear();
   dialog.dataset.scene = mode;
-  document.querySelector("#dialog-kicker").textContent = mode === "shelf" ? "ПОЛИЦЯ · ВИБІР ТОВАРУ" : mode === "timeout" ? "ЗАБІГ ЗАВЕРШЕНО" : "НІКА · КАСИРКА";
+  if (mode === "shopper") {
+    const page = Math.floor(target.portraitIndex / 3) + 1;
+    const source = "./assets/shoppers-" + page + ".png";
+    if (shopperAtlas.getAttribute("src") !== source) shopperAtlas.src = source;
+    shopperPortrait.classList.toggle("portrait-mirrored", ![2, 6].includes(target.portraitIndex));
+    shopperPortrait.style.setProperty("--shopper-column", target.portraitIndex % 3);
+  }
+  document.querySelector("#dialog-kicker").textContent = mode === "shelf" ? "ПОЛИЦЯ · ВИБІР ТОВАРУ" : mode === "shopper" ? "РОЗМОВА В МАГАЗИНІ" : mode === "timeout" ? "ЗАБІГ ЗАВЕРШЕНО" : "НІКА · КАСИРКА";
   document.querySelector("#dialog-title").textContent = title;
   document.querySelector("#scene-background").style.backgroundImage = target ? 'url(' + market.sceneBackdrop(target) + ')' : "";
   dialogBody.replaceChildren();
@@ -252,24 +274,211 @@ function openScene(mode, target, title) {
   if (!dialog.open) dialog.showModal();
 }
 
+function claimLastItem(shopper, aisle, variant) {
+  if (aisle.stock[variant] !== 1) return false;
+  aisle.stock[variant] = 0;
+  market.refreshStore();
+  setNotice(shopper.name + " забрав останній екземпляр · " + goalName(aisle.id) + ".");
+  return true;
+}
+
+function collectItem(aisle, index) {
+  const previous = basket.get(aisle.id);
+  if (previous) aisle.stock[previous.index] += 1;
+  const item = aisle.variants[index];
+  const discount = discountFor(aisle, index);
+  basket.set(aisle.id, { ...item, index, category: aisle.name, discount,
+    cost: salePrice(item, discount), miniBonus: miniGameScores.get(aisle.id + ":" + index) || 0 });
+  market.refreshStore();
+  updateList();
+  if (filled() === needed().length) {
+    setNotice("Усе зі списку зібрано. Каса 01 праворуч.");
+  } else if (needed().includes(aisle.id) && !isCollected(aisle.id)) {
+    setNotice("У візку інший варіант. Потрібно: " + goalName(aisle.id) + ".");
+  } else {
+    setNotice(aisle.name + " у візку" + (discount ? " · знижка " + discount + "%" : "") + ".");
+  }
+  beep(discount ? [523, 659, 784] : [523, 659]);
+}
+
+const shopperDistance = actor => Math.hypot(player.x - actor.x, player.z - actor.z);
+
+function talkToShopper() {
+  if (dialog.open || expireIfNeeded(performance.now())) return;
+  if (nearbyShopper) showShopper(nearbyShopper);
+  else setNotice("Підійди ближче до покупця, щоб поговорити.");
+}
+
+function showShopper(actor) {
+  openScene("shopper", actor, actor.name);
+  if (actor.holding) {
+    const card = document.createElement("section");
+    card.className = "shopper-card";
+    const heading = document.createElement("h3");
+    heading.textContent = "Останній екземпляр у кошику";
+    const item = document.createElement("p");
+    item.textContent = goalName(actor.holding.aisle.id);
+    card.append(heading, item);
+    dialogBody.append(card);
+  }
+
+  speak(actor.name, actor.holding ? "А, тобі теж треба саме цей варіант? Я можу взяти інший, якщо знайдеться заміна." : actor.line);
+  if (actor.holding) sceneAction("Домовитися про товар", () => haggle(actor));
+  sceneAction("Запитати про магазин", () => speak(actor.name, actor.tip), Boolean(actor.holding));
+  sceneAction("Повернутись у зал", () => dialog.close(), true);
+}
+
+function haggle(actor) {
+  if (!actor.holding || expireIfNeeded(performance.now())) return;
+  const { aisle, variant } = actor.holding;
+  const alternate = aisle.variants.find((_, index) => index !== variant && aisle.stock[index] > 0);
+  const plannedChoice = alternate?.name ?? "Підшукати заміну в іншому відділі";
+  const rounds = [
+    {
+      question: "Мені треба щось замість цього. Як почнемо?",
+      choices: ["Поясню, чому мені потрібен цей сорт, і допоможу знайти заміну.", "Попросити віддати товар без розмови.", "Запропонувати піти без покупок."],
+      answer: 0
+    },
+    {
+      question: "Я бачив на полиці «" + plannedChoice + "». Цей варіант мені підходить.",
+      choices: [aisle.variants[variant].name, "Порадити вибрати щось навмання.", plannedChoice],
+      answer: 2
+    },
+    {
+      question: "Домовились про заміну. Що далі?",
+      choices: ["Запропонувати путівку в інший магазин.", "Подякувати й забрати товар у свій візок.", "Змінити умови в останню мить."],
+      answer: 1
+    }
+  ];
+  let round = 0;
+  let score = 0;
+  const minimum = levelIndex === 0 ? 2 : 3;
+
+  function prompt() {
+    sceneActions.replaceChildren();
+    sceneAction("Вийти з розмови", () => showShopper(actor), true);
+    dialogBody.replaceChildren();
+    const panel = document.createElement("section");
+    panel.className = "shopper-card negotiation";
+    const heading = document.createElement("h3");
+    heading.textContent = "Домовленість · " + (round + 1) + " / " + rounds.length;
+    const progressLine = document.createElement("p");
+    progressLine.textContent = "Вдалі відповіді: " + score + " · потрібно " + minimum;
+    panel.append(heading, progressLine);
+
+    const { question, choices, answer } = rounds[round];
+    speak(actor.name, question);
+    choices.forEach((choice, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "scene-secondary";
+      button.textContent = choice;
+      button.onclick = () => {
+        if (expireIfNeeded(performance.now())) return;
+        score += Number(index === answer);
+        round += 1;
+        if (round < rounds.length) {
+          prompt();
+          return;
+        }
+        finishNegotiation();
+      };
+      panel.append(button);
+    });
+    dialogBody.append(panel);
+    panel.querySelector("button").focus();
+  }
+
+  function finishNegotiation() {
+    dialogBody.replaceChildren();
+    sceneActions.replaceChildren();
+    if (score >= minimum) {
+      actor.holding = null;
+      collectItem(aisle, variant);
+      speak(actor.name, "Домовились! Забирай «" + aisle.variants[variant].name + "». Дякую за допомогу.");
+      sceneAction("Повернутися в зал", () => dialog.close()).focus();
+      return;
+    }
+    deadline -= 5000;
+    if (expireIfNeeded(performance.now())) return;
+    speak(actor.name, "Поки не домовились. Можемо спробувати ще раз. Розмова коштувала п’ять секунд.");
+    sceneAction("Спробувати ще", () => haggle(actor)).focus();
+    sceneAction("Повернутися в зал", () => dialog.close(), true);
+  }
+
+  prompt();
+}
+
+function updateSocial() {
+  nearbyShopper = null;
+  if (state === "running" && !dialog.open) {
+    let bestDistance = 2.08;
+    for (const actor of crowd.actors) {
+      const distance = shopperDistance(actor);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearbyShopper = actor;
+      }
+    }
+    if (crowd.ahead !== null && Math.hypot(player.x - checkout.x, player.z - checkout.z) > 5) {
+      crowd.leave();
+      setNotice("Ти вийшов із черги.");
+    }
+  }
+  talkHint.hidden = !nearbyShopper;
+  touchTalk.hidden = !nearbyShopper;
+  if (nearbyShopper && talkHint.dataset.shopper !== nearbyShopper.id) {
+    talkHint.dataset.shopper = nearbyShopper.id;
+    talkHint.innerHTML = "<kbd>F</kbd> Розмова · " + nearbyShopper.name;
+  }
+  const ahead = crowd.ahead;
+  queueStatus.hidden = ahead === null || state !== "running" || dialog.open;
+  const label = ahead === 0 ? "Твоя черга, натисни E" : "Каса 01 · попереду " + ahead;
+  if (!queueStatus.hidden && queueStatus.textContent !== label) {
+    queueStatus.textContent = label;
+    if (ahead === 0) beep([587, 740]);
+  }
+
+  crowd.actors.forEach((actor, index) => {
+    const label = shopperLabels[index];
+    label.hidden = (!actor.holding && actor !== nearbyShopper) || state !== "running";
+    if (label.hidden) return;
+    const text = actor.holding ? actor.name + " · останній товар" : actor.name;
+    if (label.textContent !== text) label.textContent = text;
+    label.classList.toggle("holding-last", Boolean(actor.holding));
+    const [x, y] = market.project(actor.x, 2.3, actor.z);
+    label.style.left = x + "px";
+    label.style.top = y + "px";
+  });
+}
+
 function showShelf(aisle) {
   const saved = basket.get(aisle.id);
   const side = currentLevel().quest.id === aisle.id ? currentLevel().quest.type : null;
   const relevant = needed().includes(aisle.id) || side === "discount";
   const empty = !aisle.stock.some(Boolean);
+  const exact = exactVariant(aisle.id);
+  const holder = crowd.actors.find(actor => actor.holding?.aisle === aisle);
   const variants = aisle.variants;
   let selected = saved?.index ?? null;
   openScene("shelf", aisle, aisle.name);
-  dialogBody.innerHTML = '<div class="variants" role="group" aria-label="Варіанти товару">' + variants.map((item, index) => {
+  dialogBody.innerHTML = (exact === undefined ? '' : '<div class="exact-order">У списку · ' + variants[exact].name + '</div>') +
+    '<div class="variants" role="group" aria-label="Варіанти товару">' + variants.map((item, index) => {
     const discount = discountFor(aisle, index);
-    const status = !aisle.stock[index] ? "Немає в наявності" : side === "discount" && !discount ? "Без знижки" : "";
-    const buyable = relevant && aisle.stock[index] && (side !== "discount" || discount);
-    return '<button type="button" class="variant" aria-pressed="false" data-variant="' + index +
+    const owned = saved?.index === index;
+    const inStock = aisle.stock[index] > 0;
+    const buyer = holder?.holding.variant === index ? holder.name : null;
+    const status = owned ? "У твоєму візку" : buyer ? "Останній екземпляр забрав покупець · " + buyer :
+      !inStock ? "Немає в наявності" : side === "discount" && !discount ? "Без знижки" :
+      aisle.stock[index] === 1 ? "Останній на полиці" : "";
+    const buyable = relevant && (owned || inStock) && (side !== "discount" || discount);
+    return '<button type="button" class="variant' + (exact === index ? ' requested-variant' : '') +
+      '" aria-pressed="false" data-variant="' + index +
       '"' + (buyable ? "" : " disabled") + '><span class="variant-mark" style="--swatch:' + item.color +
       '" aria-hidden="true">' + aisle.icon + '</span><span class="variant-text">' + item.name +
       (status ? '<small>' + status + '</small>' : '') + '</span><span class="variant-price">' +
-      (aisle.stock[index] ? priceText(salePrice(item, discount)) : '—') +
-      (aisle.stock[index] && discount ? '<small>−' + discount + '%</small>' : "") + "</span></button>";
+      (owned || inStock ? priceText(salePrice(item, discount)) : '—') +
+      (discount && (owned || inStock) ? '<small>−' + discount + '%</small>' : "") + "</span></button>";
   }).join("") + '</div><div id="scanner-panel" class="scanner-panel" hidden></div>';
   const buttons = [...dialogBody.querySelectorAll("[data-variant]")];
   const scanPanel = document.querySelector("#scanner-panel");
@@ -289,7 +498,7 @@ function showShelf(aisle) {
     gameButton.hidden = selected === null || (aisle.id !== "apples" && !discountFor(aisle, selected)) || miniGameScores.has(key());
     if (selected !== null) {
       const bonus = miniGameScores.get(key());
-      speak("Олекса", variants[selected].name + ". " + (bonus ? "Чудово. Ще +" + bonus + " балів." : aisle.id === "apples" ? "Можу зважити яблука для бонусу." :
+      speak("Олекса", variants[selected].name + ". " + (exact !== undefined && exact !== selected ? "У списку інший варіант. Цей не зарахується." : bonus ? "Чудово. Ще +" + bonus + " балів." : aisle.id === "apples" ? "Можу зважити яблука для бонусу." :
         discountFor(aisle, selected) ? "Є знижка. Можу перевірити штрихкод." : "Беру цей варіант?"));
     }
   }
@@ -297,15 +506,19 @@ function showShelf(aisle) {
   if (relevant && !empty) {
     buyButton = sceneAction(saved ? "Замінити у візку" : "Покласти у візок", () => {
       if (selected === null || expireIfNeeded(performance.now())) return;
-      const item = variants[selected];
-      const discount = discountFor(aisle, selected);
-      basket.set(aisle.id, { ...item, index: selected, category: aisle.name, discount,
-        cost: salePrice(item, discount), miniBonus: miniGameScores.get(key()) || 0 });
-      updateList();
+      const existing = basket.get(aisle.id);
+      if (existing?.index === selected) {
+        basket.set(aisle.id, { ...existing, miniBonus: miniGameScores.get(key()) || existing.miniBonus });
+        dialog.close();
+        return;
+      }
+      if (aisle.stock[selected] < 1) {
+        showShelf(aisle);
+        return;
+      }
+      aisle.stock[selected] -= 1;
+      collectItem(aisle, selected);
       dialog.close();
-      setNotice(filled() === needed().length ? "Усе зі списку зібрано. Каса 01 праворуч." :
-        aisle.name + " у візку" + (discount ? " · знижка " + discount + "%" : "") + ".");
-      beep(discount ? [523, 659, 784] : [523, 659]);
     });
     gameButton = sceneAction(aisle.id === "apples" ? "Гра: ваги" : "Гра: сканер", () => {
       if (aisle.id === "apples") {
@@ -345,11 +558,11 @@ function showShelf(aisle) {
       };
     }, true);
   } else if (empty && side === "report" && !reportedEmpty) {
-    sceneAction("Повідомити, що яєць немає", () => {
+    sceneAction("Повідомити про відсутність", () => {
       if (expireIfNeeded(performance.now())) return;
       reportedEmpty = true;
       updateList();
-      speak("Олекса", "Готово. У телефоні позначив, що яєць немає.");
+      speak("Олекса", "Готово. У телефоні позначив, що цього товару сьогодні немає.");
       sceneActions.replaceChildren();
       sceneAction("Повернутися до покупок", () => dialog.close()).focus();
       beep([523, 784]);
@@ -358,6 +571,15 @@ function showShelf(aisle) {
     sceneAction("Повернутися до покупок", () => dialog.close());
   }
 
+  if (holder && exact === holder.holding.variant) {
+    sceneAction("Поговорити · " + holder.name, () => {
+      if (shopperDistance(holder) <= 4.25) showShopper(holder);
+      else {
+        dialog.close();
+        setNotice("Знайди в проході позначку «" + holder.name + "» і натисни F.");
+      }
+    }, true);
+  }
   for (const button of buttons) {
     button.onclick = () => {
       if (expireIfNeeded(performance.now())) return;
@@ -365,8 +587,8 @@ function showShelf(aisle) {
       updateChoice();
     };
   }
-  speak("Олекса", empty ? "Порожня полиця. Тут сьогодні нічого не залишилося." :
-    side === "discount" ? "У повідомленні просили взяти тільки за акцією." :
+  speak("Олекса", holder && exact === holder.holding.variant ? holder.name + " забрав останній екземпляр. Може, домовимось?" :
+    empty ? "Порожня полиця. Тут сьогодні нічого не залишилося." : side === "discount" ? "У повідомленні просили взяти тільки за акцією." :
     relevant ? "Погляньмо, що є на полиці." : "Цього немає в сьогоднішньому списку.");
   updateChoice();
 }
@@ -405,12 +627,18 @@ function receiptLine(label, value) {
 }
 
 function checkoutBasket(now) {
-  const missing = needed().filter(id => !basket.has(id));
-  if (missing.length === 0) checkoutArrival = now;
+  const missing = needed().filter(id => !isCollected(id));
+  if (missing.length === 0) {
+    if (crowd.join() > 0) {
+      setNotice("Місце у черзі зайнято. Коли Ніка покличе, натисни E.");
+      return;
+    }
+    checkoutArrival = now;
+  }
   openScene("checkout", checkout, "Каса 01");
   if (missing.length) {
     speak("Ніка", "Ще не все, Олексо. Залишилося взяти " +
-      missing.map(id => aisles.find(aisle => aisle.id === id).name.toLowerCase()).join(", ") + ".");
+      missing.map(goalName).join(", ") + ".");
     sceneAction("Повернутися в зал", () => dialog.close());
     return;
   }
@@ -432,7 +660,7 @@ function checkoutBasket(now) {
         return;
       }
       const item = items[scanned++];
-      registerList.insertAdjacentHTML("beforeend", receiptLine(item.category, priceText(item.cost)));
+      registerList.insertAdjacentHTML("beforeend", receiptLine(item.category + " · " + item.name, priceText(item.cost)));
       subtotal += item.cost;
       total.textContent = priceText(subtotal);
       beep([900]);
@@ -465,6 +693,8 @@ function finish(success, now) {
   const rank = points >= 105 ? "S" : points >= 83 ? "A" : points >= 58 ? "B" : "C";
   const next = levelIndex + 1;
   checkoutArrival = null;
+  crowd.leave();
+  queueStatus.hidden = true;
   state = "finished";
   if (success) {
     unlocked = Math.max(unlocked, Math.min(next, levels.length - 1));
@@ -494,7 +724,7 @@ function finish(success, now) {
   if (success && next < levels.length) {
     sceneAction("Наступний забіг", () => { reset(next); start(); });
   }
-  sceneAction("Повторити забіг", () => { reset(levelIndex, true); start(); }, success && next < levels.length);
+  sceneAction("Повторити забіг", () => { reset(levelIndex); start(); }, success && next < levels.length);
   sceneActions.querySelector("button").focus();
   beep(success ? [523, 659, 784, 1047] : [392, 330, 262]);
 }
@@ -581,8 +811,10 @@ function frame(now) {
   }
   if (scanner) scanner.cursor.style.left = scannerPosition(now) * 100 + "%";
   move(delta, now);
-  market.render(player, [...basket.values()], now);
+  if (!dialog.open && state !== "finished") crowd.update(delta, state === "running");
+  market.render(player, [...basket.values()], now, crowd.actors);
   updateInteraction();
+  updateSocial();
   for (const marker of markerData) {
     const isPlayer = marker.className === "player";
     const [x, y] = market.project(isPlayer ? player.x : marker.x, isPlayer ? 2.25 : marker.y, isPlayer ? player.z : marker.z);
@@ -601,6 +833,9 @@ window.addEventListener("keydown", event => {
   } else if (!event.repeat && event.code === "KeyE") {
     event.preventDefault();
     interact();
+  } else if (!event.repeat && event.code === "KeyF") {
+    event.preventDefault();
+    talkToShopper();
   } else if (!event.repeat && event.code === "KeyP") {
     event.preventDefault();
     togglePhone();
@@ -610,6 +845,7 @@ window.addEventListener("keyup", event => pressed.delete(event.code));
 window.addEventListener("blur", () => pressed.clear());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pressed.clear();
+  syncAtmosphere();
 });
 document.querySelectorAll("[data-move]").forEach(button => {
   button.addEventListener("pointerdown", event => {
@@ -621,6 +857,7 @@ document.querySelectorAll("[data-move]").forEach(button => {
   }
 });
 document.querySelector("#touch-action").onclick = interact;
+touchTalk.onclick = talkToShopper;
 document.querySelector("#close-dialog").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
   if (dialog.open) return;
@@ -634,17 +871,18 @@ dialog.addEventListener("close", () => {
 phoneToggle.onclick = () => togglePhone();
 levelPicker.addEventListener("click", event => {
   const button = event.target.closest("[data-level]");
-  if (button && !button.disabled) reset(Number(button.dataset.level));
+  if (button && !button.disabled && Number(button.dataset.level) !== levelIndex) reset(Number(button.dataset.level));
 });
-document.querySelector("#restart").onclick = () => reset(levelIndex, state !== "ready");
+document.querySelector("#restart").onclick = () => reset(levelIndex);
 primary.onclick = () => {
-  if (state === "finished") reset(levelIndex, true);
+  if (state === "finished") reset(levelIndex);
   if (state === "ready") start();
   else if (state === "running") togglePhone();
 };
 sound.onclick = () => {
   isMuted = !isMuted;
-  const label = isMuted ? "Увімкнути звук" : "Вимкнути звук";
+  toggleAtmosphere(!isMuted);
+  const label = isMuted ? "Увімкнути звук і музику" : "Вимкнути звук і музику";
   sound.innerHTML = icon(isMuted ? "mute" : "sound");
   sound.title = label;
   sound.setAttribute("aria-label", label);
@@ -653,7 +891,7 @@ sound.onclick = () => {
 };
 
 try {
-  stockShelves(false);
+  stockShelves();
   market = window.createMarket(document.querySelector("#world"), aisles, checkout, marketPlan);
 } catch (error) {
   document.querySelector("#stage-error").hidden = false;
