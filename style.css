@@ -307,3 +307,6 @@ dialog::backdrop { background: #100a16c7; backdrop-filter: blur(6px); }
   .stage-bottom { gap: 4px; }
   .hint { font-size: 10px; }
 }
+.level-pages { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.level-picker .level-pages button { place-items: center; min-width: 32px; min-height: 28px; padding: 0; font-size: 20px; line-height: 1; }
+.level-pages span { font-variant-numeric: tabular-nums; }

@@ -29,6 +29,7 @@ const phoneContent = document.querySelector("#phone-content");
 const sound = document.querySelector("#sound");
 const markers = document.querySelector("#markers");
 const levelPicker = document.querySelector("#level-picker");
+const levelsPerPage = 3;
 const movementKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 const edgeX = marketPlan.columns * marketPlan.tileX / 2;
 const edgeZ = marketPlan.rows * marketPlan.tileZ / 2;
@@ -56,13 +57,13 @@ const markerData = [
 });
 
 let levelIndex = 0;
-let run = levels[0];
-const previousRuns = new Map();
+let levelPage = 0;
+let run = tutorialRun;
 let unlocked = 0;
 let bestRanks = {};
 try {
   const saved = JSON.parse(localStorage.getItem("oleksa-levels-v1")) || {};
-  if (Number.isInteger(saved.unlocked)) unlocked = Math.min(levels.length - 1, Math.max(0, saved.unlocked));
+  if (Number.isSafeInteger(saved.unlocked)) unlocked = Math.max(0, saved.unlocked);
   bestRanks = saved.ranks || {};
 } catch {
   // The current session can still keep progress when storage is unavailable.
@@ -159,13 +160,27 @@ function updateTimer(seconds) {
 }
 
 function updateLevelPicker() {
-  levelPicker.innerHTML = levels.map((level, index) => {
+  const first = levelPage * levelsPerPage;
+  const last = Math.min(first + levelsPerPage, Math.max(levelsPerPage, unlocked + 2));
+  const cards = Array.from({ length: last - first }, (_, offset) => {
+    const index = first + offset;
     const rank = bestRanks[index];
-    return '<button type="button" data-level="' + index + '" aria-label="' + level.name +
-      (index > unlocked ? ', заблоковано' : '') + '" ' + (index === levelIndex ? 'aria-current="step"' : '') +
-      (index > unlocked || state === "running" ? " disabled" : "") + '><b>' + levelNumber(index) +
-      '</b><span>' + (rank ? rank : index > unlocked ? "🔒" : index === 0 ? "Навчання" : "Забіг") + '</span></button>';
+    const locked = index > unlocked;
+    const label = index === 0 ? "Навчання" : "Рівень " + levelNumber(index);
+    return '<button type="button" data-level="' + index + '" aria-label="' + label +
+      (rank ? ', ранг ' + rank : '') + (locked ? ', заблоковано' : '') + '" ' +
+      (index === levelIndex ? 'aria-current="step"' : '') +
+      (locked || state === "running" ? " disabled" : "") + '><b>' + levelNumber(index) +
+      '</b><span>' + (rank || (locked ? "🔒" : index === 0 ? "Навчання" : "Забіг")) + '</span></button>';
   }).join("");
+  const lastPage = Math.floor(unlocked / levelsPerPage);
+  const label = levelNumber(first) + "–" + levelNumber(last - 1);
+  const navButton = (direction, caption, arrow, atEdge) =>
+    '<button type="button" data-page-step="' + direction + '" aria-label="' + caption + '"' +
+    (atEdge || state === "running" ? ' disabled' : '') + '>' + arrow + '</button>';
+  levelPicker.innerHTML = cards + (lastPage ? '<div class="level-pages">' +
+    navButton(-1, "Попередні рівні", "‹", levelPage === 0) + '<span>' + label + '</span>' +
+    navButton(1, "Наступні рівні", "›", levelPage === lastPage) + '</div>' : '');
 }
 
 function stockShelves() {
@@ -203,8 +218,8 @@ function reset(index = levelIndex) {
   miniGameScores.clear();
   reportedEmpty = false;
   levelIndex = index;
-  run = createRun(index, previousRuns.get(index));
-  previousRuns.set(index, run);
+  levelPage = Math.floor(index / levelsPerPage);
+  run = createRun(index, run);
   state = "ready";
   deadline = 0;
   closest = null;
@@ -697,7 +712,7 @@ function finish(success, now) {
   queueStatus.hidden = true;
   state = "finished";
   if (success) {
-    unlocked = Math.max(unlocked, Math.min(next, levels.length - 1));
+    unlocked = Math.max(unlocked, next);
     if (!bestRanks[levelIndex] || "SABC".indexOf(rank) < "SABC".indexOf(bestRanks[levelIndex])) {
       bestRanks[levelIndex] = rank;
     }
@@ -713,18 +728,16 @@ function finish(success, now) {
   updateLevelPicker();
   setNotice("");
   openScene(success ? "result" : "timeout", success ? checkout : null, success ? "Покупки пробито!" : "Час вийшов!");
-  speak(success ? "Ніка" : "Олекса", success ? (next < levels.length ? "Чек твій. Наступний список уже в телефоні." :
-    "Усі три забіги позаду. Можеш повернутися й покращити ранг.") : "Треба спробувати ще раз.");
+  speak(success ? "Ніка" : "Олекса", success ? "Чек твій. Можеш почати наступний забіг або покращити свій ранг." :
+    "Треба спробувати ще раз.");
   dialogBody.innerHTML = '<section class="register results">' +
     (success ? '<div class="rank" aria-label="Ранг ' + rank + '">' + rank + '</div>' : "") +
     '<dl class="receipt">' + receiptLine("Час", formatTime(elapsed)) + receiptLine("Зі списку", filled() + " / " + needed().length) +
     (success ? receiptLine("Заощаджено", priceText(saved)) + receiptLine("За швидкість", speed + " б.") +
       receiptLine("За знижки", "+" + discounts + " б.") + receiptLine("За мініігри", "+" + miniPoints + " б.") +
       receiptLine("За завдання", "+" + sideBonus + " б.") + receiptLine("Результат", points + " б.") : "") + '</dl></section>';
-  if (success && next < levels.length) {
-    sceneAction("Наступний забіг", () => { reset(next); start(); });
-  }
-  sceneAction("Повторити забіг", () => { reset(levelIndex); start(); }, success && next < levels.length);
+  if (success) sceneAction("Наступний забіг", () => { reset(next); start(); });
+  sceneAction("Повторити забіг", () => { reset(levelIndex); start(); }, success);
   sceneActions.querySelector("button").focus();
   beep(success ? [523, 659, 784, 1047] : [392, 330, 262]);
 }
@@ -870,8 +883,18 @@ dialog.addEventListener("close", () => {
 });
 phoneToggle.onclick = () => togglePhone();
 levelPicker.addEventListener("click", event => {
-  const button = event.target.closest("[data-level]");
-  if (button && !button.disabled && Number(button.dataset.level) !== levelIndex) reset(Number(button.dataset.level));
+  const button = event.target.closest("button");
+  if (!button || button.disabled) return;
+  if (button.dataset.pageStep) {
+    const step = Number(button.dataset.pageStep);
+    levelPage += step;
+    updateLevelPicker();
+    const next = levelPicker.querySelector('[data-page-step="' + step + '"]:enabled');
+    (next || levelPicker.querySelector("[data-level]:enabled"))?.focus();
+    return;
+  }
+  const index = Number(button.dataset.level);
+  if (index !== levelIndex) reset(index);
 });
 document.querySelector("#restart").onclick = () => reset(levelIndex);
 primary.onclick = () => {
@@ -897,5 +920,5 @@ try {
   document.querySelector("#stage-error").hidden = false;
   console.error(error);
 }
-reset();
+reset(unlocked);
 if (market) requestAnimationFrame(frame);

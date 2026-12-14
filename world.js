@@ -208,9 +208,9 @@ window.createMarket = function createMarket(canvas, aisles, checkout, plan) {
     part(0, 1.04, .59, .91, .075, .076, "#d9e982");
     items.forEach((item, index) => {
       const a = (index % 3 - 1) * .24;
-      const b = 1.02 + Math.floor(index / 3) * .36;
-      part(a, .91, b, .2, .36, .24, item.color);
-      part(a, .92, b + .125, .14, .10, .012, "#f5e7db");
+      const b = .87 + Math.floor(index / 3) * .24;
+      part(a, .91, b, .2, .36, .19, item.color);
+      part(a, .92, b + .099, .14, .10, .012, "#f5e7db");
     });
   }
 

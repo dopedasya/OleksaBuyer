@@ -70,18 +70,30 @@ const aisles = [
   sales: []
 }));
 
-const levels = [
-  {
-    name: "Вечеря вдома", duration: 140,
-    description: "Звір сорти в телефоні, збери покупки й розрахуйся на касі.",
-    shopping: ["flour", "milk", "pasta", "juice", "bread"],
-    exact: { flour: 2, pasta: 1 }, contest: "flour",
-    quest: { id: "coffee", type: "discount", copy: "Кава, тільки зі знижкою" },
-    empty: [], saleOffset: 0
-  },
-  { name: "Звичайний забіг", duration: 155, itemCount: 6, exactCount: 3 },
-  { name: "Терміновий забіг", duration: 130, itemCount: 8, exactCount: 4 }
+const tutorialRun = {
+  name: "Вечеря вдома", duration: 140,
+  description: "Звір сорти в телефоні, збери покупки й розрахуйся на касі.",
+  shopping: ["flour", "milk", "pasta", "juice", "bread"],
+  exact: { flour: 2, pasta: 1 }, contest: "flour",
+  quest: { id: "coffee", type: "discount", copy: "Кава, тільки зі знижкою" },
+  empty: [], saleOffset: 0
+};
+
+const earlyDifficulties = [
+  { duration: 155, itemCount: 6, exactCount: 3 },
+  { duration: 130, itemCount: 8, exactCount: 4 }
 ];
+
+function runDifficulty(levelIndex) {
+  const early = earlyDifficulties[levelIndex - 1];
+  if (early) return early;
+  const steps = Math.min(levelIndex - 3, 8);
+  return {
+    duration: Math.max(125, 145 - steps * 3),
+    itemCount: Math.min(aisles.length - 2, 9 + Math.floor(steps / 2)),
+    exactCount: Math.min(7, 5 + Math.floor(steps / 2))
+  };
+}
 
 const shoppingScenarios = [
   { name: "Сніданок на завтра", staples: ["bread", "eggs", "milk", "coffee", "apples", "cheese"] },
@@ -100,14 +112,14 @@ function shuffle(items, random) {
 }
 
 function createRun(levelIndex, previous, random = Math.random) {
-  const level = levels[levelIndex];
-  if (levelIndex === 0) return level;
+  if (levelIndex === 0) return tutorialRun;
+  const level = runDifficulty(levelIndex);
 
   const scenario = shoppingScenarios[Math.floor(random() * shoppingScenarios.length)];
   const favourites = shuffle(scenario.staples, random).slice(0, 3);
   const remaining = shuffle(aisles.map(aisle => aisle.id).filter(id => !favourites.includes(id)), random);
   const shopping = [...favourites, ...remaining.slice(0, level.itemCount - favourites.length)];
-  if (previous && shopping.every(id => previous.shopping.includes(id))) {
+  if (previous?.shopping.length === shopping.length && shopping.every(id => previous.shopping.includes(id))) {
     shopping[shopping.length - 1] = remaining[level.itemCount - favourites.length];
   }
   const exact = Object.fromEntries(shuffle(shopping, random).slice(0, level.exactCount).map(id => {
