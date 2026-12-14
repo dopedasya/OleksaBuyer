@@ -1,0 +1,101 @@
+"use strict";
+
+const aisles = [
+  { id: "flour", name: "Борошно", icon: "🌾", accent: "#dfae7b",
+    variants: [
+      ["Пшеничне вищого ґатунку", 48, "#d4a179"], ["Цільнозернове", 62, "#b98082"],
+      ["Житнє обдирне", 54, "#a9b780"], ["Кукурудзяне", 69, "#e2be76"], ["Гречане", 77, "#ac8fb7"]
+    ], deals: [0, 2] },
+  { id: "milk", name: "Молоко", icon: "🥛", accent: "#99beca",
+    variants: [
+      ["Пастеризоване 2,5%", 48, "#9eb8d5"], ["Пастеризоване 3,2%", 53, "#d9a4b8"],
+      ["Безлактозне", 68, "#a7bd89"], ["Пряжене", 61, "#d3a97b"], ["Ультрапастеризоване 1,5%", 49, "#aa9ecb"]
+    ], deals: [2] },
+  { id: "pasta", name: "Макарони", icon: "🍝", accent: "#d99198",
+    variants: [
+      ["Спагеті", 65, "#c8808a"], ["Пене", 61, "#d2ab69"], ["Фузілі", 67, "#a9a471"],
+      ["Фарфале", 72, "#ad8ac0"], ["Тальятеле", 92, "#85aabd"]
+    ], deals: [1] },
+  { id: "bread", name: "Хліб", icon: "🍞", accent: "#d3b57c",
+    variants: [
+      ["Білий пшеничний", 45, "#d5aa7f"], ["Житній на заквасці", 57, "#b58173"],
+      ["З насінням", 68, "#a1b57d"], ["Чіабата", 49, "#e1bb7a"], ["Багет", 39, "#bc8c9b"]
+    ], deals: [3] },
+  { id: "chocolate", name: "Шоколад", icon: "🍫", accent: "#ae93cc",
+    variants: [
+      ["Молочний", 58, "#aa87c3"], ["Чорний 72%", 74, "#967b93"],
+      ["Білий", 65, "#d1ab86"], ["З фундуком", 87, "#b48981"], ["З карамеллю", 79, "#d1a46c"]
+    ], deals: [4] },
+  { id: "juice", name: "Сік", icon: "🧃", accent: "#9fba83",
+    variants: [
+      ["Яблучний", 56, "#aabb76"], ["Апельсиновий", 72, "#e5a071"],
+      ["Виноградний", 68, "#bc8ac1"], ["Мультифруктовий", 64, "#d3b471"], ["Томатний", 60, "#bf8180"]
+    ], deals: [0, 3] },
+  { id: "coffee", name: "Кава", icon: "☕", accent: "#c19782",
+    variants: [
+      ["Арабіка мелена", 154, "#aa776c"], ["Класична розчинна", 119, "#b29b76"],
+      ["Темне обсмаження", 182, "#8d829b"], ["Колумбія у зернах", 214, "#72a292"], ["Без кофеїну", 169, "#b294b6"]
+    ], deals: [1, 3] },
+  { id: "eggs", name: "Яйця", icon: "🥚", accent: "#ddc891",
+    variants: [
+      ["Курячі С0", 78, "#ddbb87"], ["Курячі С1", 69, "#c4ae9b"], ["Перепелині", 73, "#a6af83"],
+      ["Вільний вигул", 98, "#ca93a4"], ["Домашні", 85, "#9aacbd"]
+    ], deals: [2] },
+  { id: "apples", name: "Яблука", icon: "🍎", accent: "#e28a81",
+    variants: [
+      ["Гала", 36, "#d88475"], ["Гренні Сміт", 42, "#a1b672"], ["Голден", 38, "#dbb961"],
+      ["Фуджі", 49, "#c97e96"], ["Айдаред", 33, "#9a859c"]
+    ], deals: [1, 4] },
+  { id: "rice", name: "Рис", icon: "🍚", accent: "#c2add3",
+    variants: [
+      ["Довгозернистий", 68, "#b6a2c8"], ["Басматі", 112, "#8daea7"], ["Для суші", 98, "#d2a0a3"],
+      ["Жасмин", 108, "#9785b1"], ["Бурий", 88, "#caa372"]
+    ], deals: [0, 3] },
+  { id: "cheese", name: "Сир", icon: "🧀", accent: "#e2af67",
+    variants: [
+      ["Гауда", 108, "#d9ac6f"], ["Чедер", 125, "#d18b64"], ["Моцарела", 91, "#b4b8ce"],
+      ["Бринза", 94, "#a4b58a"], ["Камамбер", 149, "#b39ab6"]
+    ], deals: [2] },
+  { id: "tea", name: "Чай", icon: "🍵", accent: "#9eb991",
+    variants: [
+      ["Чорний з бергамотом", 74, "#7c9b80"], ["Зелений жасминовий", 88, "#a5b774"], ["М'ятний", 64, "#8eb5ab"],
+      ["Каркаде", 59, "#b58197"], ["Обліпиховий", 86, "#d6aa75"]
+    ], deals: [0, 3] }
+].map((aisle, index) => ({
+  ...aisle,
+  x: -14 + index % 4 * 7,
+  z: -7 + Math.floor(index / 4) * 7,
+  variants: aisle.variants.map(([name, price, color]) => ({ name, price, color })),
+  stock: [],
+  sales: []
+}));
+
+const levels = [
+  {
+    name: "Вечеря вдома", description: "Інгредієнти на вечерю та сік до столу.", duration: 140,
+    shopping: ["flour", "milk", "pasta", "juice", "bread"],
+    quest: { id: "coffee", type: "discount", copy: "Кава, тільки зі знижкою" },
+    empty: [], saleOffset: 0
+  },
+  {
+    name: "Сніданок без яєць", description: "Збери продукти на сніданок і перевір полицю з яйцями.", duration: 155,
+    shopping: ["bread", "milk", "rice", "apples", "cheese", "chocolate"],
+    quest: { id: "eggs", type: "report", copy: "Повідом, якщо яєць немає" },
+    empty: ["eggs"], saleOffset: 2
+  },
+  {
+    name: "Гості на порозі", description: "Великий список і мало часу до приходу гостей.", duration: 130,
+    shopping: ["coffee", "eggs", "cheese", "apples", "pasta", "chocolate", "juice", "rice"],
+    quest: { id: "tea", type: "discount", copy: "Чай, тільки зі знижкою" },
+    empty: [], saleOffset: 3
+  }
+];
+
+const checkout = { id: "checkout", x: 14.25, z: 8.85, name: "Каса 01" };
+const marketPlan = {
+  columns: 34, rows: 22, tileX: 1.2, tileZ: 1.25,
+  counters: [-8.5, -4.9, -1.3, 2.3], counterX: 16.15,
+  produce: [-16.5, -14.8, -13.1], produceZ: 11.22,
+  coolers: [-15.4, -11.45, -7.5, -3.55, .4, 4.35, 8.3, 12.25, 16.2], coolerZ: -12.35,
+  bins: [-9.35, -5.67, -1.99, 1.69, 5.37, 9.05], binX: -19.28
+};

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171122">
+  <title>Олекса шо ти купив?</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 3h3l2.2 12h12L22 7H6m2 13h.01M18 20h.01"/><circle cx="8" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 5v7l8.5 8.5 9-9L12 3H5a2 2 0 0 0-2 2z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6m0-6-5 6"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 7v5h5M4 12a8 8 0 1 1 2 5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  </svg>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand-mark"><svg><use href="#i-cart"/></svg></div>
+      <div class="brand"><h1>Олекса шо ти купив<span>?</span></h1><div>ЗАБІГ СУПЕРМАРКЕТОМ</div></div>
+      <div class="toolbar">
+        <button id="sound" class="icon-btn" type="button" title="Увімкнути звук" aria-label="Увімкнути звук" aria-pressed="false"><svg><use href="#i-mute"/></svg></button>
+        <button id="restart" class="icon-btn" type="button" title="Почати заново" aria-label="Почати заново"><svg><use href="#i-reset"/></svg></button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="game" aria-label="Ігрове поле">
+        <div id="stage" class="stage">
+          <canvas id="world" aria-label="Тривимірний супермаркет"></canvas>
+          <div id="markers" class="markers" aria-hidden="true"></div>
+          <div class="hud">
+            <div class="level"><span class="live-dot"></span> СІЛЬПО <span class="level-divider"></span> <span id="hud-level">РІВЕНЬ 01</span></div>
+            <div class="hud-stats">
+              <div class="time"><svg><use href="#i-clock"/></svg><span id="time">02:00</span></div>
+              <div class="cart-count"><svg><use href="#i-cart"/></svg><span id="cart-count">0/6</span></div>
+            </div>
+          </div>
+          <div class="stage-bottom"><div id="hint" class="hint" hidden></div></div>
+          <div class="touch-controls" aria-label="Керування на сенсорному екрані">
+            <div class="dpad">
+              <button type="button" data-move="ArrowUp" aria-label="Вгору">↑</button>
+              <button type="button" data-move="ArrowLeft" aria-label="Ліворуч">←</button>
+              <button type="button" data-move="ArrowDown" aria-label="Вниз">↓</button>
+              <button type="button" data-move="ArrowRight" aria-label="Праворуч">→</button>
+            </div>
+            <button type="button" id="touch-action" class="touch-action" aria-label="Взаємодія">E</button>
+          </div>
+          <div id="stage-error" class="stage-error" hidden>Для гри потрібен браузер із підтримкою WebGL.</div>
+        </div>
+        <div class="controls" aria-label="Керування з клавіатури">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <b>Рух</b></span>
+          <span><kbd>Shift</kbd> <b>Біг</b></span>
+          <span><kbd>E</kbd> <b>Взаємодія</b></span>
+          <span><kbd>P</kbd> <b>Телефон</b></span>
+        </div>
+      </section>
+      <aside class="sidebar" aria-label="Завдання і список покупок">
+        <div class="brief">
+          <div class="eyebrow"><span></span> <span id="level-kicker">ЗАБІГ 01</span></div>
+          <h2 id="level-title">Вечеря вдома</h2>
+          <p id="level-description"></p>
+        </div>
+        <nav id="level-picker" class="level-picker" aria-label="Рівні"></nav>
+        <section id="phone" class="phone">
+          <button class="phone-head" id="phone-toggle" type="button" aria-expanded="true" aria-controls="phone-content">
+            <span class="phone-icon"><svg><use href="#i-phone"/></svg></span>
+            <span><strong>Список покупок</strong><small>Телефон Олекси</small></span>
+            <kbd>P</kbd>
+          </button>
+          <div id="phone-content">
+            <div class="progress"><div id="progress-bar"></div></div>
+            <ul id="list" class="shopping-list"></ul>
+            <div id="quest" class="discount-note"></div>
+          </div>
+        </section>
+        <button id="primary" type="button" class="primary"><svg><use href="#i-play"/></svg><span>Почати забіг</span></button>
+        <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      </aside>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="novel">
+      <div id="scene-background" class="scene-background" aria-hidden="true"></div>
+      <div class="scene-cast" aria-hidden="true">
+        <img class="portrait portrait-oleksa" src="./assets/oleksa.png" alt="" width="682" height="1024">
+        <img class="portrait portrait-nika" src="./assets/nika.png" alt="" width="682" height="1024">
+      </div>
+      <header class="scene-head">
+        <div><div id="dialog-kicker" class="eyebrow"></div><h2 id="dialog-title"></h2></div>
+        <div class="scene-tools">
+          <div id="scene-clock" class="scene-clock"></div>
+          <button id="close-dialog" type="button" class="icon-btn" aria-label="Назад до магазину"><svg><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+      <div id="dialog-body"></div>
+      <footer class="dialogue">
+        <div class="dialogue-text"><strong id="speaker"></strong><p id="line" aria-live="polite"></p></div>
+        <div id="scene-actions" class="scene-actions"></div>
+      </footer>
+    </div>
+  </dialog>
+  <script src="./market-data.js" defer></script>
+  <script src="./world.js" defer></script>
+  <script src="./game.js" defer></script>
+</body>
+</html>
